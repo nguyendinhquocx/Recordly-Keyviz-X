@@ -1,3 +1,4 @@
+import { SlidingTagList } from "@/components/ui/choice-group";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import "./EditorExportMenu.css";
 import { Tag, TagGroup } from "@heroui/react";

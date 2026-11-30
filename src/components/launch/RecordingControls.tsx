@@ -1,5 +1,6 @@
 import { Button, Tooltip } from "@heroui/react";
 import { PauseIcon, PlayIcon, Trash } from "@/components/ui/icons";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useScopedT } from "@/contexts/I18nContext";
 import styles from "./LaunchWindow.module.css";
 
