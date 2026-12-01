@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/contexts/I18nContext";
 import { supportsHudCaptureProtection } from "@/lib/hudCaptureProtection";
-import { SettingsInfo } from "../SettingsInfo";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsCategory, type SettingsSection, SettingsSections } from "../SettingsSections";
 import { AppUpdateSettings } from "./AppUpdateSettings";

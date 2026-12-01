@@ -1036,6 +1036,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			{ success: true; url: string } | { success: false }
 		>;
 	},
+	inspectMediaPreview: (previewUrl: string) =>
+		ipcRenderer.invoke("inspect-media-preview", previewUrl),
 	saveProjectFile: (
 		projectData: unknown,
 		suggestedName?: string,

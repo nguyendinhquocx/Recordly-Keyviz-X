@@ -57,6 +57,7 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import type { VideoPlaybackProps } from "../videoPlayback/playbackTypes";
 import { AnnotationToolbar } from "./AnnotationToolbar";
 import { AspectRatioPicker } from "./AspectRatioPicker";
 import { EditorVideoPreview } from "./EditorVideoPreview";
@@ -114,7 +115,7 @@ type Props = {
 	setIsPreviewReady: Dispatch<SetStateAction<boolean>>;
 	setCurrentTime: Dispatch<SetStateAction<number>>;
 	setIsPlaying: Dispatch<SetStateAction<boolean>>;
-	setError: (message: string | null) => void;
+	setError: VideoPlaybackProps["onError"];
 	addMenuTriggerRef: RefObject<HTMLButtonElement | null>;
 	onOpenClips: () => void;
 	onImportVideoFile: () => void;
@@ -492,7 +493,7 @@ export function EditorPreviewPanel(props: Props) {
 
 				<div className="editor-playback-center z-10 flex items-center justify-center">
 					<div className="sliding-highlight-group pointer-events-auto flex items-center gap-1.5">
-						<SlidingHighlight />
+						<SlidingHighlight items=":scope > button:not([data-playback-toggle])" />
 						<span
 							role="timer"
 							aria-label={currentTimestamp}
@@ -523,6 +524,7 @@ export function EditorPreviewPanel(props: Props) {
 						<Button
 							variant="ghost"
 							size="icon"
+							data-playback-toggle
 							className={`h-9 w-9 rounded-full ${isPlaying ? "bg-foreground/10 text-foreground hover:bg-foreground/20" : "bg-neutral-800 text-white hover:bg-neutral-700 dark:bg-white dark:text-black dark:hover:bg-white/90"}`}
 							onClick={playback.togglePlayPause}
 							title={

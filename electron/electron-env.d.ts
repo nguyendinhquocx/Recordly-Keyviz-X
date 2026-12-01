@@ -334,6 +334,7 @@ interface Window {
 			error?: string;
 			userNotified?: boolean;
 			captureCancelled?: boolean;
+			windowUnavailable?: boolean;
 			microphoneFallbackRequired?: boolean;
 			systemAudioCaptureUnavailable?: boolean;
 		}>;
@@ -1048,6 +1049,13 @@ interface Window {
 		getLocalMediaUrl: (
 			filePath: string,
 		) => Promise<{ success: true; url: string } | { success: false }>;
+		inspectMediaPreview?: (previewUrl: string) => Promise<
+			| {
+					success: true;
+					evidence: import("../src/shared/previewDiagnostics").PreviewSourceDiagnostics;
+			  }
+			| { success: false }
+		>;
 		saveProjectFile: (
 			projectData: unknown,
 			suggestedName?: string,
@@ -1437,6 +1445,7 @@ interface Window {
 			success: boolean;
 			logs: string[];
 			operations?: import("../src/shared/operationDiagnostics").OperationEvent[];
+			nativeCaptures?: import("../src/lib/feedback/nativeCaptureDiagnostics").NativeCaptureSupportEvent[];
 			appRunId?: string;
 			windowId?: number;
 		}>;

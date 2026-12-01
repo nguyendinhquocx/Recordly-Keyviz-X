@@ -186,7 +186,8 @@ app.on("web-contents-created", (_event, contents) => {
 });
 
 function configureGpuAccelerationSwitches() {
-	const { useAngle, useGl, disableFeatures } = getGpuSwitches(process.platform, process.env);
+	const { useAngle, useGl, disableFeatures, enableSoftwareWebGl, allowWebGlAfterGpuReset } =
+		getGpuSwitches(process.platform, process.env);
 	if (useAngle) {
 		app.commandLine.appendSwitch("use-angle", useAngle);
 	}
@@ -195,6 +196,12 @@ function configureGpuAccelerationSwitches() {
 	}
 	if (disableFeatures && disableFeatures.length > 0) {
 		app.commandLine.appendSwitch("disable-features", disableFeatures.join(","));
+	}
+	if (enableSoftwareWebGl) {
+		app.commandLine.appendSwitch("enable-unsafe-swiftshader");
+	}
+	if (allowWebGlAfterGpuReset) {
+		app.commandLine.appendSwitch("disable-domain-blocking-for-3d-apis");
 	}
 }
 
@@ -545,7 +552,8 @@ function createWindow() {
 		return;
 	}
 
-	if (IS_DEV && !devOnboardingShown) {
+	// Dev restarts happen constantly; only preview onboarding when asked to.
+	if (IS_DEV && process.env.RECORDLY_DEV_ONBOARDING === "1" && !devOnboardingShown) {
 		devOnboardingShown = true;
 		showOnboardingWindow({ preview: true }).once("closed", () => {
 			if (!isAppQuitting) createRecordingControls();
