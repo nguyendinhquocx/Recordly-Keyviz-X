@@ -575,6 +575,7 @@ function createRecordingControls() {
 	try {
 		const createdHudWindow = createHudOverlayWindow();
 		mainWindow = createdHudWindow;
+		prewarmMonitorHandles();
 		createdHudWindow.once("closed", () => {
 			recordingFocus.stop();
 			if (mainWindow === createdHudWindow) {
