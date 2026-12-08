@@ -1422,7 +1422,11 @@ interface Window {
 		getAppSettingWithStatus: (
 			key: string,
 		) => { success: true; found: boolean; value: unknown } | { success: false; value: null };
-		setAppSetting: (key: string, value: unknown) => boolean;
+		setAppSetting: (
+			key: string,
+			value: unknown,
+			expected?: { found: boolean; value: unknown },
+		) => boolean;
 		setHasUnsavedChanges: (hasChanges: boolean) => void;
 		setExportInProgress: (active: boolean) => void;
 		onRequestSaveBeforeClose: (callback: () => Promise<boolean>) => () => void;
