@@ -3,6 +3,17 @@ name: Build Electron App
 
 on:
   workflow_dispatch:
+    inputs:
+      release_profile:
+        description: Desktop licence to package in the test build
+        type: choice
+        default: agpl
+        options:
+          - agpl
+          - official
+
+env:
+  RECORDLY_RELEASE_PROFILE: ${{ inputs.release_profile }}
 
 permissions:
   contents: read

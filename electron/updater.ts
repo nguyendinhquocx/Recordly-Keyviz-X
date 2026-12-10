@@ -6,6 +6,8 @@ import { autoUpdater } from "electron-updater";
 import { USER_DATA_PATH } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { nativeNumber, nativeT } from "./nativeI18n";
+import { readPackagedRelease } from "./packagedRelease";
+import { findReleaseUpdateFeed } from "./releaseVersions";
 import { getUpdateChannelConfiguration } from "./updateChannel";
 
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -15,6 +17,7 @@ const DISMISSED_READY_REMINDER_DELAY_MS = 5 * 60 * 1000;
 // This fork ships manual Releases; never offer an upstream build that drops fork features.
 const AUTO_UPDATES_DISABLED = true;
 const UPDATE_FEED_URL_OVERRIDE = process.env.RECORDLY_UPDATE_FEED_URL?.trim() ?? "";
+const packagedRelease = app.isPackaged ? readPackagedRelease(process.resourcesPath) : null;
 const UPDATER_LOG_PATH =
 	process.env.RECORDLY_UPDATER_LOG_PATH?.trim() || path.join(USER_DATA_PATH, "updater.log");
 const DEV_UPDATE_PREVIEW_VERSION = "9.9.9";
@@ -130,7 +133,7 @@ function writeUpdaterLog(message: string, detail?: unknown) {
 }
 
 function configureUpdateFeed() {
-	if (!UPDATE_FEED_URL_OVERRIDE) {
+	if (!UPDATE_FEED_URL_OVERRIDE || packagedRelease?.official) {
 		writeUpdaterLog("Using published GitHub update feed.");
 		return;
 	}
@@ -143,9 +146,17 @@ function configureUpdateFeed() {
 	writeUpdaterLog(`Using overridden update feed: ${UPDATE_FEED_URL_OVERRIDE}`);
 }
 
+export function isOfficialRelease() {
+	return packagedRelease?.official === true;
+}
+
 export function getExperimentalUpdatesEnabled() {
-	if (process.windowsStore) return false;
+	if (!supportsExperimentalUpdates()) return false;
 	return readAppSetting(EXPERIMENTAL_UPDATES_SETTING_KEY) === true;
+}
+
+export function supportsExperimentalUpdates() {
+	return isAutoUpdateFeatureEnabled() && !packagedRelease?.official && !process.mas;
 }
 
 export function getAutomaticUpdateDownloadsEnabled() {
@@ -166,7 +177,10 @@ export function setAutomaticUpdateDownloadsEnabled(
 
 function applyExperimentalUpdatesPreference() {
 	const enabled = getExperimentalUpdatesEnabled();
-	const { channel, allowPrerelease, allowDowngrade } = getUpdateChannelConfiguration(enabled);
+	const { channel, allowPrerelease, allowDowngrade } = getUpdateChannelConfiguration(
+		enabled,
+		packagedRelease?.official,
+	);
 	autoUpdater.channel = channel;
 	autoUpdater.allowPrerelease = allowPrerelease;
 	// Changing channels enables downgrades inside electron-updater. Recordly never
@@ -192,7 +206,7 @@ function recheckChangedChannel() {
 }
 
 export function setExperimentalUpdatesEnabled(enabled: boolean) {
-	if (process.windowsStore) return false;
+	if (!supportsExperimentalUpdates()) return false;
 	writeAppSetting(EXPERIMENTAL_UPDATES_SETTING_KEY, enabled);
 	applyExperimentalUpdatesPreference();
 	skippedVersion = null;
@@ -218,7 +232,9 @@ function canUseAutoUpdates() {
 
 export function isAutoUpdateFeatureEnabled() {
 	// Store packages must never replace themselves with the direct-download installer.
-	return !AUTO_UPDATES_DISABLED && !process.windowsStore;
+	return (
+		!AUTO_UPDATES_DISABLED && !process.windowsStore && Boolean(packagedRelease?.hasUpdateFeed)
+	);
 }
 
 function getDialogWindow(getMainWindow: () => BrowserWindow | null) {
@@ -849,11 +865,31 @@ export async function checkForAppUpdates(
 
 	manualCheckRequested = Boolean(options?.manual);
 	updateCheckInProgress = true;
-	applyExperimentalUpdatesPreference();
+	const experimental = applyExperimentalUpdatesPreference();
 	setUpdateStatusSummary({ status: "checking", detail: nativeT("checkingUpdates") });
 	writeUpdaterLog(`Starting ${manualCheckRequested ? "manual" : "automatic"} update check.`);
 
 	try {
+		if (!UPDATE_FEED_URL_OVERRIDE || isOfficialRelease()) {
+			const { channel } = getUpdateChannelConfiguration(experimental, isOfficialRelease());
+			const feed = await findReleaseUpdateFeed(process.platform, process.arch, channel);
+			if (channelRecheckRequested) {
+				updateCheckInProgress = false;
+				manualCheckRequested = false;
+				return;
+			}
+			if (!feed) {
+				markAppUpToDate(updaterSender);
+				return;
+			}
+			autoUpdater.channel = feed.channel;
+			autoUpdater.allowDowngrade = false;
+			autoUpdater.setFeedURL({
+				provider: "generic",
+				url: feed.url,
+				useMultipleRangeRequest: false,
+			});
+		}
 		await autoUpdater.checkForUpdates();
 		writeUpdaterLog("Update check request completed.");
 	} catch (error) {
@@ -869,6 +905,22 @@ export async function checkForAppUpdates(
 	} finally {
 		recheckChangedChannel();
 	}
+}
+
+function markAppUpToDate(sendToRenderer?: UpdateToastSender) {
+	writeUpdaterLog("No update available.");
+	updateCheckInProgress = false;
+	availableVersion = null;
+	pendingDownloadedVersion = null;
+	downloadInProgress = false;
+	downloadToastDismissed = false;
+	setUpdateStatusSummary({
+		status: "up-to-date",
+		availableVersion: null,
+		detail: nativeT("upToDate", { version: app.getVersion() ?? "" }),
+	});
+	clearVisibleUpdateToast(sendToRenderer);
+	manualCheckRequested = false;
 }
 
 export function setupAutoUpdates(
@@ -941,19 +993,7 @@ export function setupAutoUpdates(
 	});
 
 	autoUpdater.on("update-not-available", () => {
-		writeUpdaterLog("No update available.");
-		updateCheckInProgress = false;
-		availableVersion = null;
-		pendingDownloadedVersion = null;
-		downloadInProgress = false;
-		downloadToastDismissed = false;
-		setUpdateStatusSummary({
-			status: "up-to-date",
-			availableVersion: null,
-			detail: nativeT("upToDate", { version: app.getVersion() ?? "" }),
-		});
-		clearVisibleUpdateToast(sendToRenderer);
-		manualCheckRequested = false;
+		markAppUpToDate(sendToRenderer);
 	});
 
 	autoUpdater.on("download-progress", (progress) => {
