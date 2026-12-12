@@ -1031,6 +1031,11 @@ export function SettingsPanel({
 								onAnnotationBlurIntensityChange(selectedAnnotation.id, intensity)
 						: undefined
 				}
+				onBlurModeChange={
+					onAnnotationBlurModeChange
+						? (mode) => onAnnotationBlurModeChange(selectedAnnotation.id, mode)
+						: undefined
+				}
 				onBlurColorChange={
 					onAnnotationBlurColorChange
 						? (color) => onAnnotationBlurColorChange(selectedAnnotation.id, color)
