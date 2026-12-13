@@ -27,7 +27,7 @@ Recordly is an open-source screen recorder and editor for walkthroughs, demos, a
 > [!TIP]
 > **Windows installer:** grab the latest build from the fork's [Releases](https://github.com/nguyendinhquocx/Recordly-Keyviz-X/releases). Upstream [releases](https://github.com/webadderallorg/Recordly/releases) exist but do not include the fork features; macOS/Linux builds are source-only for now.
 
----
+[CodeRabbit](https://coderabbit.link/recordly) continues to cover the costs of developing Recordly.
 
 ## The base app
 
