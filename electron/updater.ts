@@ -9,6 +9,12 @@ import { nativeNumber, nativeT } from "./nativeI18n";
 import { readPackagedRelease } from "./packagedRelease";
 import { findReleaseUpdateFeed } from "./releaseVersions";
 import { getUpdateChannelConfiguration } from "./updateChannel";
+import {
+	type PreparedWindowsUpdate,
+	prepareWindowsUpdate,
+	supportsWindowsUpdateStaging,
+	WindowsStagingUnavailable,
+} from "./windowsUpdateStaging";
 
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const INITIAL_UPDATE_CHECK_DELAY_MS = 1500;
@@ -46,6 +52,8 @@ export interface UpdateStatusSummary {
 	availableVersion: string | null;
 	progressPercent?: number;
 	detail?: string;
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 }
 
 export interface UpdateToastPayload {
@@ -61,6 +69,8 @@ export interface UpdateToastPayload {
 	remainingBytes?: number;
 	bytesPerSecond?: number;
 	primaryAction?: "install-and-restart" | "retry-check";
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 }
 
 interface DownloadProgressSnapshot {
@@ -75,6 +85,8 @@ type UpdateToastSender = (
 	payload: UpdateToastPayload | null,
 ) => boolean;
 
+type UpdateActionResult = { success: boolean; message?: string; code?: "restart-blocked" };
+
 let updaterInitialized = false;
 let updateCheckInProgress = false;
 let manualCheckRequested = false;
@@ -86,6 +98,12 @@ let devPreviewProgressTimer: NodeJS.Timeout | null = null;
 let currentToastPayload: UpdateToastPayload | null = null;
 let availableVersion: string | null = null;
 let pendingDownloadedVersion: string | null = null;
+let downloadedWindowsInstaller: string | undefined;
+let stageDuringDownload: string | null = null;
+let deferWindowsRestart = false;
+let windowsPreparation: AbortController | undefined;
+let preparedWindowsUpdate: PreparedWindowsUpdate | undefined;
+let preparedRestartTimer: NodeJS.Timeout | undefined;
 let downloadInProgress = false;
 let downloadToastDismissed = false;
 let skippedVersion: string | null = null;
@@ -103,8 +121,9 @@ function setUpdateStatusSummary(summary: Partial<UpdateStatusSummary>) {
 	updateStatusSummary = {
 		...updateStatusSummary,
 		...(summary.status !== undefined && summary.status !== "downloading"
-			? { progressPercent: undefined }
+			? { progressPercent: undefined, preparing: false }
 			: {}),
+		restartAfterDownload: process.platform === "win32" && !process.windowsStore,
 		currentVersion: app.getVersion(),
 		...summary,
 	};
@@ -216,6 +235,7 @@ export function setExperimentalUpdatesEnabled(enabled: boolean) {
 		(isExperimentalVersion(availableVersion) || isExperimentalVersion(pendingDownloadedVersion))
 	) {
 		availableVersion = null;
+		cancelWindowsPreparation();
 		pendingDownloadedVersion = null;
 		downloadToastDismissed = false;
 		clearDeferredReminderTimer();
@@ -298,6 +318,7 @@ function createAvailableUpdateToastPayload(
 		delayMs: UPDATE_REMINDER_DELAY_MS,
 		isExperimental,
 		primaryAction: "install-and-restart",
+		restartAfterDownload: process.platform === "win32" && !process.windowsStore,
 	};
 }
 
@@ -509,7 +530,8 @@ export function dismissUpdateToast(
 		return { success: true };
 	}
 
-	if (downloadInProgress) {
+	if (downloadInProgress || windowsPreparation) {
+		deferWindowsRestart = true;
 		downloadToastDismissed = true;
 		clearVisibleUpdateToast(sendToRenderer);
 		return { success: true };
@@ -541,19 +563,155 @@ export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
 			code: "restart-blocked" as const,
 			message: nativeT("restartBlocked"),
 		};
+	if (preparedWindowsUpdate) {
+		try {
+			preparedWindowsUpdate.activate();
+		} catch (error) {
+			writeUpdaterLog("Could not activate the prepared Windows update.", error);
+			preparedWindowsUpdate.cancel();
+			preparedWindowsUpdate = undefined;
+			publishDownloadedUpdate(pendingDownloadedVersion, sendToRenderer);
+			return { success: false, message: nativeT("updatePreparationFailed") };
+		}
+		preparedWindowsUpdate = undefined;
+		writeUpdaterLog("Activating prepared Windows update and restarting.");
+		app.quit();
+		return { success: true };
+	}
 	clearDeferredReminderTimer();
 	downloadToastDismissed = false;
 	clearVisibleUpdateToast(sendToRenderer);
 	setUpdateStatusSummary({ status: "ready", availableVersion: pendingDownloadedVersion });
 	writeUpdaterLog("Installing downloaded update.");
-	autoUpdater.quitAndInstall();
+	if (process.platform === "win32") {
+		// The assisted NSIS installer needs both silent mode and an explicit relaunch.
+		autoUpdater.quitAndInstall(true, true);
+	} else {
+		autoUpdater.quitAndInstall();
+	}
 	return { success: true };
+}
+
+function cancelWindowsPreparation() {
+	stopPreparedRestartTimer();
+	windowsPreparation?.abort();
+	preparedWindowsUpdate?.cancel();
+	preparedWindowsUpdate = undefined;
+	downloadedWindowsInstaller = undefined;
+}
+
+function stopPreparedRestartTimer() {
+	clearInterval(preparedRestartTimer);
+	preparedRestartTimer = undefined;
+}
+
+function restartPreparedUpdateWhenSafe(sendToRenderer?: UpdateToastSender) {
+	stopPreparedRestartTimer();
+	preparedRestartTimer = setInterval(() => {
+		if (deferWindowsRestart || !preparedWindowsUpdate?.isReady()) {
+			stopPreparedRestartTimer();
+		} else if (canInstallUpdate()) {
+			stopPreparedRestartTimer();
+			installDownloadedUpdateNow(sendToRenderer);
+		}
+	}, 500);
+	preparedRestartTimer.unref();
+}
+
+function publishDownloadedUpdate(version: string, sendToRenderer?: UpdateToastSender) {
+	setUpdateStatusSummary({
+		status: "ready",
+		availableVersion: version,
+		detail: nativeT("versionReady", { version }),
+	});
+	return emitUpdateToastState(sendToRenderer, createDownloadedUpdateToastPayload(version));
+}
+
+export async function requestUpdateRestart(
+	sendToRenderer?: UpdateToastSender,
+	afterDownload = false,
+): Promise<UpdateActionResult> {
+	const version = pendingDownloadedVersion;
+	const installer = downloadedWindowsInstaller;
+	if (process.platform !== "win32" || !installer || !version || currentToastPayload?.isPreview) {
+		if (afterDownload && version) {
+			publishDownloadedUpdate(version, sendToRenderer);
+			return { success: true };
+		}
+		return installDownloadedUpdateNow(sendToRenderer);
+	}
+	if (windowsPreparation) return { success: true };
+	if (!afterDownload) deferWindowsRestart = false;
+	if (preparedWindowsUpdate?.isReady()) return installDownloadedUpdateNow(sendToRenderer);
+	preparedWindowsUpdate?.cancel();
+	preparedWindowsUpdate = undefined;
+	const controller = new AbortController();
+	windowsPreparation = controller;
+	try {
+		if (!(await supportsWindowsUpdateStaging(installer))) {
+			controller.signal.throwIfAborted();
+			if (!afterDownload) return installDownloadedUpdateNow(sendToRenderer);
+			if (!publishDownloadedUpdate(version, sendToRenderer) && updaterWindow) {
+				void showDownloadedUpdateDialog(updaterWindow, version);
+			}
+			return { success: true };
+		}
+		controller.signal.throwIfAborted();
+		const detail = nativeT("preparingUpdate");
+		setUpdateStatusSummary({
+			status: "downloading",
+			preparing: true,
+			progressPercent: undefined,
+			detail,
+		});
+		emitUpdateToastState(sendToRenderer, {
+			...createDownloadingUpdateToastPayload(version),
+			preparing: true,
+			detail,
+		});
+		writeUpdaterLog(`Preparing Windows update ${version} while Recordly is running.`);
+		preparedWindowsUpdate = await prepareWindowsUpdate(
+			installer,
+			path.dirname(process.execPath),
+			controller.signal,
+		);
+		writeUpdaterLog(`Windows update ${version} is prepared.`);
+		if (!deferWindowsRestart && canInstallUpdate()) {
+			return installDownloadedUpdateNow(sendToRenderer);
+		}
+		if (!deferWindowsRestart) restartPreparedUpdateWhenSafe(sendToRenderer);
+		if (!publishDownloadedUpdate(version, sendToRenderer) && updaterWindow) {
+			void showDownloadedUpdateDialog(updaterWindow, version);
+		}
+		return { success: true };
+	} catch (error) {
+		if (controller.signal.aborted) return { success: true };
+		if (error instanceof WindowsStagingUnavailable) {
+			writeUpdaterLog("Staging unavailable for the current Windows install mode.");
+			downloadedWindowsInstaller = undefined;
+			if (!afterDownload) return installDownloadedUpdateNow(sendToRenderer);
+			if (!publishDownloadedUpdate(version, sendToRenderer) && updaterWindow) {
+				void showDownloadedUpdateDialog(updaterWindow, version);
+			}
+			return { success: true };
+		}
+		writeUpdaterLog("Windows update preparation failed.", error);
+		downloadedWindowsInstaller = undefined;
+		publishDownloadedUpdate(version, sendToRenderer);
+		return { success: false, message: nativeT("updatePreparationFailed") };
+	} finally {
+		if (windowsPreparation === controller) windowsPreparation = undefined;
+	}
 }
 
 export async function downloadAvailableUpdate(
 	sendToRenderer?: UpdateToastSender,
-	options?: { installAfterDownload?: boolean; canInstall?: () => boolean },
-) {
+	options?: {
+		installAfterDownload?: boolean;
+		canInstall?: () => boolean;
+		prepareWindows?: boolean;
+	},
+): Promise<UpdateActionResult> {
 	if (process.windowsStore) {
 		return { success: false, message: nativeT("updatesDisabled") };
 	}
@@ -579,6 +737,10 @@ export async function downloadAvailableUpdate(
 
 	clearDeferredReminderTimer();
 	const downloadVersion = availableVersion;
+	if (options?.prepareWindows && process.platform === "win32") {
+		stageDuringDownload = downloadVersion;
+		deferWindowsRestart = false;
+	}
 	downloadInProgress = true;
 	downloadToastDismissed = false;
 	setUpdateStatusSummary({
@@ -599,6 +761,12 @@ export async function downloadAvailableUpdate(
 	try {
 		await autoUpdater.downloadUpdate();
 		writeUpdaterLog(`Update download requested for ${availableVersion}.`);
+		if (
+			pendingDownloadedVersion === downloadVersion &&
+			stageDuringDownload === downloadVersion
+		) {
+			return await requestUpdateRestart(sendToRenderer, true);
+		}
 		if (
 			pendingDownloadedVersion === downloadVersion &&
 			options?.installAfterDownload &&
@@ -622,6 +790,7 @@ export async function downloadAvailableUpdate(
 		);
 		return { success: false, message: String(error) };
 	} finally {
+		if (stageDuringDownload === downloadVersion) stageDuringDownload = null;
 		downloadInProgress = false;
 		recheckChangedChannel();
 	}
@@ -636,6 +805,8 @@ export function deferUpdateReminder(
 	if (!payload) {
 		return { success: false, message: nativeT("noReminderReady") };
 	}
+	deferWindowsRestart = true;
+	stopPreparedRestartTimer();
 
 	clearDeferredReminderTimer();
 	clearVisibleUpdateToast(sendToRenderer);
@@ -675,6 +846,7 @@ export function skipAvailableUpdateVersion(sendToRenderer?: UpdateToastSender) {
 
 	skippedVersion = versionToSkip;
 	if (pendingDownloadedVersion === versionToSkip) {
+		cancelWindowsPreparation();
 		pendingDownloadedVersion = null;
 	}
 	if (availableVersion === versionToSkip) {
@@ -729,7 +901,12 @@ async function showAvailableUpdateDialog(
 			: isExperimental
 				? nativeT("experimentalDescription")
 				: nativeT("installOrLater"),
-		buttons: [nativeT("downloadUpdate"), nativeT("later")],
+		buttons: [
+			nativeT(
+				!isPreview && process.platform === "win32" ? "updateAndRestart" : "downloadUpdate",
+			),
+			nativeT("later"),
+		],
 		defaultId: 0,
 		cancelId: 1,
 		noLink: true,
@@ -746,7 +923,10 @@ async function showAvailableUpdateDialog(
 			return;
 		}
 
-		await downloadAvailableUpdate(sendToRenderer);
+		const download = await downloadAvailableUpdate(sendToRenderer, { prepareWindows: true });
+		if (!download.success && download.message) {
+			void showUpdateErrorDialog(getMainWindow, version, download.message);
+		}
 		return;
 	}
 
@@ -788,8 +968,8 @@ async function showDownloadedUpdateDialog(
 		}
 
 		clearDeferredReminderTimer();
-		setImmediate(() => {
-			const result = installDownloadedUpdateNow();
+		setImmediate(async () => {
+			const result = await requestUpdateRestart();
 			if (!result.success) {
 				void showMessageBox(getMainWindow, {
 					type: "info",
@@ -911,6 +1091,7 @@ function markAppUpToDate(sendToRenderer?: UpdateToastSender) {
 	writeUpdaterLog("No update available.");
 	updateCheckInProgress = false;
 	availableVersion = null;
+	cancelWindowsPreparation();
 	pendingDownloadedVersion = null;
 	downloadInProgress = false;
 	downloadToastDismissed = false;
@@ -1065,15 +1246,12 @@ export function setupAutoUpdates(
 		}
 		availableVersion = info.version;
 		pendingDownloadedVersion = info.version;
-		setUpdateStatusSummary({
-			status: "ready",
-			availableVersion: info.version,
-			detail: nativeT("versionReady", { version: info.version ?? "" }),
-		});
+		downloadedWindowsInstaller = process.platform === "win32" ? info.downloadedFile : undefined;
 		clearDeferredReminderTimer();
 
 		if (
-			emitUpdateToastState(sendToRenderer, createDownloadedUpdateToastPayload(info.version))
+			stageDuringDownload === info.version ||
+			publishDownloadedUpdate(info.version, sendToRenderer)
 		) {
 			return;
 		}
@@ -1090,6 +1268,7 @@ export function setupAutoUpdates(
 	}, UPDATE_CHECK_INTERVAL_MS);
 
 	app.on("before-quit", () => {
+		cancelWindowsPreparation();
 		clearDeferredReminderTimer();
 		clearDevPreviewProgressTimer();
 		if (initialCheckTimer) {
