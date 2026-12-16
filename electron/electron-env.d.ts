@@ -1069,6 +1069,7 @@ interface Window {
 		) => Promise<{
 			success: boolean;
 			path?: string;
+			warning?: string;
 			projectId?: string;
 			message?: string;
 			canceled?: boolean;
@@ -1082,6 +1083,7 @@ interface Window {
 		) => Promise<{
 			success: boolean;
 			path?: string;
+			warning?: string;
 			projectId?: string;
 			message?: string;
 			canceled?: boolean;
@@ -1127,6 +1129,7 @@ interface Window {
 		) => Promise<{
 			success: boolean;
 			path?: string;
+			warning?: string;
 			projectId?: string;
 			message?: string;
 			canceled?: boolean;
