@@ -117,6 +117,7 @@
 				"picker": "Nút chuột cần chỉnh"
 			},
 			"size": "Kích thước hiệu ứng",
+			"distortion": "Độ biến dạng",
 			"opacity": "Độ mờ hiệu ứng",
 			"duration": "Thời lượng hiệu ứng",
 			"none": {

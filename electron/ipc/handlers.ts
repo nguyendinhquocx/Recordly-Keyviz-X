@@ -1,6 +1,7 @@
 import { BrowserWindow } from "electron";
 import { usesPrimaryInstanceSession } from "../appPaths";
 import { type AuthFlowStorageHooks, registerAuthStorageHandlers } from "../authStorage";
+import type { RecordingEditorOptions } from "../recordingEditorNavigation";
 import { registerAnnouncementHandlers } from "./register/announcements";
 import { registerAssetHandlers } from "./register/assets";
 import { registerBatchExportHandlers } from "./register/batchExport";
@@ -8,8 +9,8 @@ import { registerCaptionHandlers } from "./register/captions";
 import { registerCapturePickerHandlers } from "./register/capturePicker";
 import { registerClipboardHandlers } from "./register/clipboard";
 import { registerCloudBillingHandlers } from "./register/cloudBilling";
-import { registerCloudShareHandlers } from "./register/cloudShare";
 import { registerDesktopLicenseHandlers } from "./register/desktopLicense";
+import { registerCloudShareHandlers } from "./register/cloudShare";
 import { registerExportHandlers } from "./register/export";
 import { registerKeyvizSidecarHandlers } from "./register/keyviz";
 import { registerPermissionHandlers } from "./register/permissions";
@@ -64,13 +65,14 @@ export function killWindowsCaptureProcess() {
 export function registerIpcHandlers(
 	createEditorWindow: () => void,
 	createSourceSelectorWindow: () => BrowserWindow,
-	_getMainWindow: () => BrowserWindow | null,
+	recordingEditor: RecordingEditorOptions,
 	getSourceSelectorWindow: () => BrowserWindow | null,
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 	authFlowStorageHooks?: AuthFlowStorageHooks,
 ) {
 	const { pickSourceList } = registerSourceHandlers({
 		createEditorWindow,
+		recordingEditor,
 		createSourceSelectorWindow,
 		getSourceSelectorWindow,
 	});
