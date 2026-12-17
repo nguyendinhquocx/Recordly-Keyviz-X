@@ -9,6 +9,7 @@ import { registerCapturePickerHandlers } from "./register/capturePicker";
 import { registerClipboardHandlers } from "./register/clipboard";
 import { registerCloudBillingHandlers } from "./register/cloudBilling";
 import { registerCloudShareHandlers } from "./register/cloudShare";
+import { registerDesktopLicenseHandlers } from "./register/desktopLicense";
 import { registerExportHandlers } from "./register/export";
 import { registerKeyvizSidecarHandlers } from "./register/keyviz";
 import { registerPermissionHandlers } from "./register/permissions";
@@ -86,7 +87,8 @@ export function registerIpcHandlers(
 	registerBatchExportHandlers();
 	registerCaptionHandlers();
 	registerCloudShareHandlers();
-	registerCloudBillingHandlers();
+	const verifyDesktopCheckout = registerDesktopLicenseHandlers();
+	registerCloudBillingHandlers(verifyDesktopCheckout);
 	registerProjectHandlers();
 	registerSettingsHandlers();
 	registerKeyvizSidecarHandlers();
