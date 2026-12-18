@@ -20,7 +20,7 @@ import { hasCompletedOnboarding } from "../src/shared/onboarding";
 import { isDemoSession } from "./agentDemo";
 import { activateFromDesktopIcon } from "./appActivation";
 import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from "./appLinkRelay";
-import { initializeInstanceSession, RECORDINGS_DIR } from "./appPaths";
+import { initializeInstanceSession, RECORDINGS_DIR, usesPrimaryInstanceSession } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { createAuthCallbackController } from "./authCallback";
 import { showCursor } from "./cursorHider";
@@ -1568,6 +1568,10 @@ app.whenReady().then(async () => {
 	}
 
 	createWindow();
+	// Older builds may have trashed projects without knowing about their WebP cache.
+	// Keep disk maintenance off the Home critical path, even with multiple instances.
+	if (usesPrimaryInstanceSession())
+		setTimeout(() => void pruneOrphanProjectThumbnails(), 5000).unref();
 	setupAutoUpdates(getUpdateDialogWindow, sendUpdateToastToWindows, canRestartForUpdate);
 	if (IS_DEV && process.env.RECORDLY_DEV_PREVIEW_UPDATE === "1") {
 		setTimeout(() => {

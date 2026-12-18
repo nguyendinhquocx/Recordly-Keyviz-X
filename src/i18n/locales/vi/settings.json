@@ -1,4 +1,11 @@
 {
+	"previewProxy": {
+		"title": "Chẩn đoán proxy xem trước",
+		"notRun": "Chưa tạo proxy",
+		"original": "Đang dùng video gốc",
+		"preparing": "Đang chuẩn bị bản xem trước",
+		"canceled": "Đã hủy chuẩn bị"
+	},
 	"updates": {
 		"title": "Cập nhật",
 		"experimental": "Bản cập nhật thử nghiệm",

@@ -370,7 +370,7 @@
 		gap: 4px;
 		padding-inline: 8px;
 	}
-	.editor-playback button:not(.editor-playback-resolution) {
+	.editor-playback button {
 		width: 28px;
 		min-width: 28px;
 		height: 28px;
@@ -380,9 +380,6 @@
 	}
 	.editor-playback-volume {
 		gap: 0;
-	}
-	.editor-playback-resolution {
-		max-width: 56px;
 	}
 	.editor-playback-center > div {
 		gap: 2px;
