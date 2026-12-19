@@ -1018,7 +1018,11 @@ export function SettingsPanel({
 			<AnnotationSettingsPanel
 				annotation={selectedAnnotation}
 				onContentChange={(content) =>
-					onAnnotationContentChange(selectedAnnotation.id, content)
+					onAnnotationContentChange(
+						selectedAnnotation.id,
+						content,
+						selectedAnnotation.type === "image" ? "image" : "text",
+					)
 				}
 				onTypeChange={(type) => onAnnotationTypeChange(selectedAnnotation.id, type)}
 				onStyleChange={(style) => onAnnotationStyleChange(selectedAnnotation.id, style)}
@@ -1045,6 +1049,7 @@ export function SettingsPanel({
 						: undefined
 				}
 				onDelete={() => onAnnotationDelete(selectedAnnotation.id)}
+				onClearMasks={onClearMasks}
 			/>
 		);
 	}
