@@ -485,6 +485,18 @@ test("Home highlights follow borderless navigation, folders, and filters", async
 	const work = home.getByRole("button", { name: "Work", exact: true });
 	const archive = home.getByRole("button", { name: "Archive", exact: true });
 	const folders = home.locator('[data-project-drop-target="work"]').locator("..");
+	await expect
+		.poll(() =>
+			folders.evaluate((group) => {
+				const viewport = group.parentElement!;
+				return {
+					horizontal: viewport.scrollWidth - viewport.clientWidth,
+					vertical:
+						viewport.scrollHeight - Math.max(viewport.clientHeight, group.offsetHeight),
+				};
+			}),
+		)
+		.toEqual({ horizontal: 0, vertical: 0 });
 	await work.hover();
 	await archive.hover();
 	const folderPreview = folders.locator(".sliding-highlight[data-preview]");
@@ -833,10 +845,55 @@ test("the timeline can expand for editing and return to its default height", asy
 	await installDesktopBridge(page, "filmstrip.mp4");
 	await page.goto("/?windowType=editor");
 	await expect(page.locator('[data-variant="clip"]')).toBeVisible({ timeout: 20000 });
+}
 
+test("four timeline tracks and their timestamps fit without scrolling or expanding", async ({
+	page,
+}) => {
+	await openTimelineWithAnnotationTracks(page, 2);
+	const scroll = page.getByTestId("timeline-scroll");
+	const rows = scroll.locator("[data-timeline-row]");
+	await expect(rows).toHaveCount(4);
+	await expect
+		.poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight))
+		.toBe(0);
+	await rows.last().locator("[data-timeline-item]").hover();
+	await expect
+		.poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight))
+		.toBe(0);
+	await expect(page.getByRole("button", { name: "Expand Timeline", exact: true })).toHaveCount(0);
+	const timestamp = scroll.getByTestId("timeline-ruler").locator("bdi").nth(1);
+	const [label, viewport, clip] = await Promise.all([
+		timestamp.boundingBox(),
+		scroll.boundingBox(),
+		rows.first().boundingBox(),
+	]);
+	expect(label!.y).toBeGreaterThanOrEqual(viewport!.y);
+	expect(label!.y + label!.height).toBeLessThan(clip!.y);
+});
+
+test("the timeline can expand for editing and return to its default height", async ({ page }) => {
+	await openTimelineWithAnnotationTracks(page, 3);
 	const panel = page.locator("[data-timeline-panel]");
 	const height = async () => (await panel.boundingBox())!.height;
 	const defaultHeight = await height();
+	const scroll = panel.getByTestId("timeline-scroll");
+	const timestamp = panel.getByTestId("timeline-ruler").locator("bdi").nth(1);
+	await scroll.focus();
+	const initialTimestamp = (await timestamp.boundingBox())!;
+	await scroll.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+	expect(await scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+	const scrolledTimestamp = (await timestamp.boundingBox())!;
+	const scrollBounds = (await scroll.boundingBox())!;
+	expect(scrolledTimestamp.y).toBeCloseTo(initialTimestamp.y, 0);
+	expect(scrolledTimestamp.y).toBeGreaterThanOrEqual(scrollBounds.y);
+	await expect(panel).not.toHaveAttribute("data-expanded", "true");
+	await scroll.evaluate((element) => {
+		element.scrollTop = 0;
+	});
+
 	const expand = page.getByRole("button", { name: "Expand Timeline", exact: true });
 	await expect(expand).toBeVisible();
 	await expand.focus();

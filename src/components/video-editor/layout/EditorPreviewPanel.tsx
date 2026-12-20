@@ -78,7 +78,7 @@ function TimestampDigits({ value }: { value: string }) {
 		<span
 			key={value.length - index}
 			aria-hidden="true"
-			className={/[0-9]/.test(character) ? "inline-block w-[1ch] text-center" : undefined}
+			className={/[0-9]/.test(character) ? "inline-block w-[0.65em] text-center" : undefined}
 		>
 			{character}
 		</span>
@@ -287,7 +287,7 @@ export function EditorPreviewPanel(props: Props) {
 	const currentTimestamp = formatPlaybackTime(projection.timelinePlayheadTime);
 	const durationTimestamp = formatPlaybackTime(projection.timelineDuration);
 	// Reserve label and digit space without changing the inherited UI typography.
-	const timestampWidth = `${Math.max(6, durationTimestamp.length)}ch`;
+	const timestampWidth = `calc(${Math.max(6, durationTimestamp.length)} * 0.65em)`;
 
 	return (
 		<>
@@ -697,7 +697,7 @@ export function EditorPreviewPanel(props: Props) {
 						<span
 							role="timer"
 							aria-label={currentTimestamp}
-							className="mr-1 shrink-0 whitespace-nowrap text-right text-[10px] font-medium tabular-nums text-foreground"
+							className="mr-1 shrink-0 whitespace-nowrap text-right text-xs font-medium tabular-nums text-foreground"
 							style={{ width: timestampWidth }}
 						>
 							<TimestampDigits value={currentTimestamp} />
@@ -732,9 +732,9 @@ export function EditorPreviewPanel(props: Props) {
 							}
 						>
 							{isPlaying ? (
-								<Pause className="size-4" weight="fill" />
+								<Pause className="size-[18px]" weight="fill" />
 							) : (
-								<Play className="size-4" weight="fill" />
+								<Play className="size-[18px] translate-x-px" weight="fill" />
 							)}
 						</Button>
 						<Button
@@ -749,7 +749,7 @@ export function EditorPreviewPanel(props: Props) {
 						<span
 							role="timer"
 							aria-label={durationTimestamp}
-							className="ml-1 shrink-0 whitespace-nowrap text-[10px] font-medium tabular-nums text-muted-foreground/70"
+							className="ml-1 shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-foreground/70"
 							style={{ width: timestampWidth }}
 						>
 							<TimestampDigits value={durationTimestamp} />

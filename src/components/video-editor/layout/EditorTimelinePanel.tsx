@@ -13,10 +13,17 @@ import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { ZoomPresentationOptions } from "../timeline/core/zoomPresentation";
+import type { TimelineMenuHistory } from "../timeline/TimelineContextMenu";
 import TimelineEditor, { type TimelineEditorHandle } from "../timeline/TimelineEditor";
+import {
+	getCompactTimelineMinHeightPx,
+	TIMELINE_COMPACT_TRACK_LIMIT,
+	TIMELINE_PANEL_BOTTOM_PADDING_PX,
+} from "../timeline/timelineLayout";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 
 type Props = {
+	history: TimelineMenuHistory;
 	zoomPresentationOptions?: ZoomPresentationOptions;
 	panelRef?: RefObject<HTMLDivElement | null>;
 	timelineRef: RefObject<TimelineEditorHandle | null>;
@@ -41,8 +48,6 @@ type Props = {
 	onCopySelectedRegion: () => boolean;
 	onPasteCopiedRegion: () => boolean;
 };
-
-const EXPANDABLE_TRACK_THRESHOLD = 3;
 
 export function EditorTimelinePanel(props: Props) {
 	const t = useScopedT("editor");
@@ -95,6 +100,7 @@ export function EditorTimelinePanel(props: Props) {
 				<ToggleIcon className="size-3" aria-hidden="true" />
 			</Button>
 			<TimelineEditor
+				history={props.history}
 				zoomPresentationOptions={props.zoomPresentationOptions}
 				ref={timelineRef}
 				onTimelineZoomPositionChange={props.onTimelineZoomPositionChange}

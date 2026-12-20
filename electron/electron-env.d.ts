@@ -253,7 +253,7 @@ interface Window {
 		writeClipboardText: (text: string) => Promise<{ success: boolean }>;
 		authStorageAvailable: () => Promise<boolean>;
 		authStorageMigrate: (items: Record<string, string>) => Promise<void>;
-		authStorageGetItem: (key: string) => Promise<string | null>;
+		authStorageGetItem: (key: string, forSignIn?: boolean) => Promise<string | null>;
 		authStorageSetItem: (key: string, value: string) => Promise<void | false>;
 		authStorageRemoveItem: (key: string) => Promise<void>;
 		hudOverlaySetIgnoreMouse: (ignore: boolean) => void;
@@ -1169,7 +1169,7 @@ interface Window {
 			error?: string;
 		}>;
 		showRecordingPermissions: () => Promise<void>;
-		showRecordingHud: () => Promise<void>;
+		showRecordingHud: (options?: { hideEditor?: boolean }) => Promise<void>;
 		showOnboardingWindow: (options?: { preview?: boolean }) => Promise<boolean>;
 		replayOnboardingIntro?: () => Promise<boolean>;
 		closeOnboardingWindow: () => Promise<boolean>;

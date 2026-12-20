@@ -206,7 +206,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	authStorageAvailable: () => ipcRenderer.invoke("auth-storage:available"),
 	authStorageMigrate: (items: Record<string, string>) =>
 		ipcRenderer.invoke("auth-storage:migrate", items),
-	authStorageGetItem: (key: string) => ipcRenderer.invoke("auth-storage:get", key),
+	authStorageGetItem: (key: string, forSignIn?: boolean) =>
+		ipcRenderer.invoke("auth-storage:get", key, forSignIn),
 	authStorageSetItem: (key: string, value: string) =>
 		ipcRenderer.invoke("auth-storage:set", key, value),
 	authStorageRemoveItem: (key: string) => ipcRenderer.invoke("auth-storage:remove", key),
@@ -592,7 +593,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		return await ipcRenderer.invoke("get-sources", opts);
 	},
 	showRecordingPermissions: () => invokeWithDiagnostics("show-recording-permissions"),
-	showRecordingHud: () => invokeWithDiagnostics("show-recording-hud"),
+	showRecordingHud: (options?: { hideEditor?: boolean }) =>
+		invokeWithDiagnostics("show-recording-hud", options),
 	showOnboardingWindow: (options?: { preview?: boolean }) =>
 		invokeWithDiagnostics("show-onboarding-window", options),
 	...(process.platform === "darwin" || process.platform === "win32"

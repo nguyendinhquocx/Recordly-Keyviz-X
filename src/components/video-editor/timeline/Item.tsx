@@ -16,6 +16,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/contexts/I18nContext";
 import { cn } from "@/lib/utils";
 import { formatClipSpeedLabel } from "../clipSpeedChange";
+import type { AnnotationType } from "../types";
+import { AnnotationLabel } from "./AnnotationLabel";
 import { ClipFilmstrip } from "./components/filmstrip/ClipFilmstrip";
 import AudioWaveform from "./components/waveform/AudioWaveform";
 import {
@@ -49,6 +51,7 @@ interface ItemProps {
 	onSelect?: () => void;
 	onDoubleClick?: () => void;
 	onSelectId?: (id: string, extend?: boolean) => void;
+	annotationType?: AnnotationType;
 	zoomDepth?: number;
 	zoomMode?: "auto" | "manual";
 	speedValue?: number;
@@ -97,6 +100,7 @@ export default function Item({
 	onSelect,
 	onDoubleClick,
 	onSelectId,
+	annotationType = "text",
 	zoomDepth = 1,
 	zoomMode = "auto",
 	speedValue,
@@ -126,6 +130,7 @@ export default function Item({
 	const clipPresentation =
 		variant === "clip" ? undefined : (suppliedPresentation ?? presentation.clips);
 	const isZoom = variant === "zoom";
+	const isAnnotation = variant === "annotation";
 	const toVisibleSpan = (next: Span) => {
 		if (!isZoom) return next;
 		const visible = getZoomDisplaySpan(next, presentation.zoomTiming);
@@ -317,6 +322,7 @@ export default function Item({
 		sharedLeftGrip ? Math.min(sharedGapPx, sharedGapPx / 2 + 2) : 9,
 	);
 	const clipStartGrabPx = sharedLeftGrip ? clipStartGripPx : clipGrabRadiusPx;
+	const showStartTrimMarker = !sharedLeftGrip || clipStartGripPx > 0;
 	const { setNodeRef, attributes, listeners, itemStyle, itemContentStyle } = useItem({
 		id,
 		// Keep the measured layout fixed during pickup. Moving it as part of a
@@ -397,7 +403,10 @@ export default function Item({
 	const isSpeed = variant === "speed";
 	const isAudio = variant === "audio";
 	const isCaption = variant === "caption";
-	const showAudioWaveform = isAudio && Boolean(waveformPeaks);
+	const audioSummary = isAudio
+		? `${typeof children === "string" ? children : te("clip", "Clip")} · ${timeLabel}`
+		: undefined;
+	const audioPeaks = isAudio ? waveformPeaks : null;
 	const rawClipSpeedLabel = isClip ? formatClipSpeedLabel(speedValue ?? 1) : null;
 	const clipSpeedLabel = rawClipSpeedLabel ? `${formatNumber(speedValue ?? 1)}x` : null;
 	const SpeedIcon = (speedValue ?? 1) < 1 ? GiTortoise : (speedValue ?? 1) > 1 ? GiRabbit : Gauge;
@@ -417,6 +426,7 @@ export default function Item({
 							: glassStyles.glassYellow;
 
 	const handleSelect = (event: React.PointerEvent) => {
+		if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith("Mac"))) return;
 		onSelect?.();
 		onSelectId?.(id, event.shiftKey);
 	};
@@ -455,7 +465,7 @@ export default function Item({
 					? `${te("clips")}${clipSpeedLabel ? ` ${clipSpeedLabel}` : ""} · ${timeLabel} · ${durationLabel}`
 					: isZoom
 						? zoomSummary
-						: undefined
+						: audioSummary
 			}
 			onPointerDownCapture={handleSelect}
 			onDoubleClick={(event) => {
@@ -489,7 +499,8 @@ export default function Item({
 						minHeight: embedded ? 18 : 22,
 						minWidth: MIN_ITEM_PX,
 						containerType: "size",
-						containerName: isZoom ? "timeline-zoom" : undefined,
+						containerName:
+							isZoom || isAnnotation || isAudio ? "timeline-zoom" : undefined,
 					}}
 					onClick={(event) => {
 						event.stopPropagation();
@@ -539,6 +550,7 @@ export default function Item({
 							aria-hidden="true"
 							data-clip-grab="start"
 							className="absolute inset-y-0 z-20"
+							title={sharedLeftGrip ? te("resizeLeft", "Resize left") : undefined}
 							style={{
 								[clipStartSide]: -clipStartGrabPx,
 								width: clipStartGrabPx,
@@ -558,16 +570,17 @@ export default function Item({
 							}}
 						/>
 					)}
-					{showAudioWaveform && waveformPeaks && (
+					{audioPeaks && (
 						<AudioWaveform
-							peaks={waveformPeaks}
+							peaks={audioPeaks}
 							segmentStartMs={waveformSegmentSpan?.start ?? span.start}
 							segmentEndMs={waveformSegmentSpan?.end ?? span.end}
 							timelineStartMs={displaySpan.start}
 							timelineEndMs={displaySpan.end}
 							gain={waveformGain}
 							normalize={waveformNormalize}
-							className="absolute inset-0 w-full h-full pointer-events-none opacity-45"
+							className={glassStyles.audioWaveform}
+							strokeColor="#246339"
 						/>
 					)}
 					{/* Muted overlay for source audio track items */}
@@ -582,85 +595,108 @@ export default function Item({
 						</span>
 					)}
 					{/* Playback-speed badges remain visible independently of duration. */}
-					{(!isClip || clipSpeedLabel) && (
+					{isAnnotation ? (
+						<AnnotationLabel
+							type={annotationType}
+							text={typeof children === "string" ? children : ""}
+							time={timeLabel}
+						/>
+					) : isAudio ? (
 						<div
-							title={
-								isZoom
-									? zoomSummary
-									: `${typeof children === "string" ? children : te("clip", "Clip")} · ${timeLabel}`
-							}
 							className={cn(
-								"relative z-10 flex max-w-full items-center justify-center gap-1 px-1 text-[11px] font-medium text-black/70 dark:text-white/90 select-none overflow-hidden",
-								(isClip || isSpeed) && glassStyles.speedBadge,
-								isClip &&
-									"rounded bg-black/65 px-2 py-1 text-white dark:text-white",
-								(isZoom || embedded) && "text-white dark:text-white",
-								embedded && "w-full justify-start px-2",
+								glassStyles.blockLabel,
+								audioPeaks && glassStyles.audioWaveformLabel,
 							)}
+							title={audioSummary}
 						>
-							{isClip ? (
-								<>
-									<SpeedIcon
-										aria-hidden="true"
-										className="speed-icon size-3.5 shrink-0"
-									/>
-									<span
-										className={cn("whitespace-nowrap", glassStyles.speedValue)}
-									>
-										{clipSpeedLabel}
-									</span>
-								</>
-							) : isZoom ? (
-								<span className="zoom-description flex min-w-0 items-center justify-center gap-1 leading-none">
-									<span className="zoom-title max-w-full truncate text-xs font-medium text-white/25">
-										{zoomTitle}
-									</span>
-									<span className="zoom-details flex min-w-0 max-w-full items-center gap-1 text-sm font-normal leading-none">
-										<ZoomIn aria-hidden="true" className="zoom-icon shrink-0" />
-										<span className="zoom-value shrink-0 whitespace-nowrap">
-											{zoomLabel}
-										</span>
-										<span className="zoom-mode min-w-0 items-center gap-1">
-											<Mouse
-												aria-hidden="true"
-												weight="fill"
-												className="size-3.5 shrink-0"
-											/>
-											<span className="truncate">{zoomModeLabel}</span>
-										</span>
-									</span>
-								</span>
-							) : embedded ? (
-								<span className="truncate">{children}</span>
-							) : (
-								<>
-									{isTrim ? (
-										<Scissors className="size-3 shrink-0" />
-									) : isSpeed ? (
+							<Music aria-hidden="true" />
+							<span>{children}</span>
+						</div>
+					) : (
+						(!isClip || clipSpeedLabel) && (
+							<div
+								title={
+									isZoom
+										? zoomSummary
+										: `${typeof children === "string" ? children : te("clip", "Clip")} · ${timeLabel}`
+								}
+								className={cn(
+									"relative z-10 flex max-w-full items-center justify-center gap-1 px-1 text-[11px] font-medium text-black/70 dark:text-white/90 select-none overflow-hidden",
+									(isClip || isSpeed) && glassStyles.speedBadge,
+									isClip &&
+										"rounded bg-black/65 px-2 py-1 text-white dark:text-white",
+									(isZoom || embedded) && "text-white dark:text-white",
+									embedded && "w-full justify-start px-2",
+								)}
+							>
+								{isClip ? (
+									<>
 										<SpeedIcon
 											aria-hidden="true"
 											className="speed-icon size-3.5 shrink-0"
 										/>
-									) : isAudio ? (
-										<Music className="size-3 shrink-0" />
-									) : (
-										<MessageSquare className="size-3 shrink-0" />
-									)}
-									<span
-										className={cn(
-											"truncate",
-											isSpeed && glassStyles.speedValue,
-										)}
-									>
-										{isTrim
-											? te("trim", "Trim")
-											: isSpeed
-												? `${formatNumber(speedValue ?? 1)}×`
-												: children}
+										<span
+											className={cn(
+												"whitespace-nowrap",
+												glassStyles.speedValue,
+											)}
+										>
+											{clipSpeedLabel}
+										</span>
+									</>
+								) : isZoom ? (
+									<span className="zoom-description flex min-w-0 items-center justify-center gap-1 leading-none">
+										<span className="zoom-title max-w-full truncate text-xs font-medium text-white/25">
+											{zoomTitle}
+										</span>
+										<span className="zoom-details flex min-w-0 max-w-full items-center gap-1 text-sm font-normal leading-none">
+											<ZoomIn
+												aria-hidden="true"
+												className="zoom-icon shrink-0"
+											/>
+											<span className="zoom-value shrink-0 whitespace-nowrap">
+												{zoomLabel}
+											</span>
+											<span className="zoom-mode min-w-0 items-center gap-1">
+												<Mouse
+													aria-hidden="true"
+													weight="fill"
+													className="size-3.5 shrink-0"
+												/>
+												<span className="truncate">{zoomModeLabel}</span>
+											</span>
+										</span>
 									</span>
-								</>
-							)}
-						</div>
+								) : embedded ? (
+									<span className="truncate">{children}</span>
+								) : (
+									<>
+										{isTrim ? (
+											<Scissors className="size-3 shrink-0" />
+										) : isSpeed ? (
+											<SpeedIcon
+												aria-hidden="true"
+												className="speed-icon size-3.5 shrink-0"
+											/>
+										) : (
+											<MessageSquare className="size-3 shrink-0" />
+										)}
+										<span
+											className={cn(
+												"truncate",
+												isSpeed && glassStyles.speedValue,
+											)}
+										>
+											{isTrim
+												? te("trim", "Trim")
+												: isSpeed
+													? `${formatNumber(speedValue ?? 1)}×`
+													: children}
+										</span>
+									</>
+								)}
+							</div>
+						)
 					)}
 				</div>
 			</div>
