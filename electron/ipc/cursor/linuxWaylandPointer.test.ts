@@ -12,6 +12,7 @@ import {
 	startLinuxWaylandPointerCapture,
 	TAP_MAX_DURATION_MS,
 	tappingEnabled,
+	windowMatchesFrame,
 } from "./linuxWaylandPointer";
 
 vi.mock("../paths/binaries", () => ({
@@ -268,6 +269,15 @@ it("tracks coordinates delivered before touch-down", () => {
 		]),
 	).toEqual([]);
 });
+it("measures motion from contact positions reported before touch-down", () => {
+	expect(
+		decodeAll([
+			[0, inputEvents([3, 0x39, 5], [3, 0x36, 100])],
+			[10, inputEvents([3, 0x36, 200], [EV_KEY, 0x14a, 1], [EV_KEY, 0x14d, 1])],
+			[90, inputEvents([3, 0x39, -1], [EV_KEY, 0x14a, 0])],
+		]),
+	).toEqual([]);
+});
 it("evaluates simultaneous axis updates at frame boundaries", () => {
 	expect(
 		decodeAll([
@@ -280,7 +290,11 @@ it("evaluates simultaneous axis updates at frame boundaries", () => {
 });
 it("keeps physical clicks when tap-to-click is disabled or unknown", () => {
 	expect(tappingEnabled('{"int":1}')).toBe(true);
-	for (const value of ['{"int":0}', "bad", "{}", null]) expect(tappingEnabled(value)).toBe(false);
+	expect(
+		tappingEnabled('{"option": "input:touchpad:tap-to-click", "bool": true, "set": false }'),
+	).toBe(true);
+	for (const value of ['{"int":0}', '{"bool":false}', "bad", "{}", null])
+		expect(tappingEnabled(value)).toBe(false);
 	const events: EvdevPointerEvent[] = [];
 	const decoder = createEvdevPointerDecoder((e) => events.push(e), undefined, false);
 	decoder.updatePoint({ x: 1, y: 1 });
@@ -528,3 +542,22 @@ it.skipIf(process.platform === "win32")(
 		expect(disconnect).toHaveBeenCalledOnce();
 	},
 );
+
+it("treats a frame as window-sized when a window has that physical size", () => {
+	const monitors = [
+		{ id: 0, scale: 1 },
+		{ id: 1, scale: 2 },
+	];
+	const frame = { width: 1920, height: 1080 };
+	expect(windowMatchesFrame([{ monitor: 0, size: [1920, 1080] }], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([{ monitor: 1, size: [960, 540] }], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([{ monitor: 0, size: [1080, 1920] }], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([{ monitor: 0, size: [1354, 716] }], monitors, frame)).toBe(false);
+	expect(windowMatchesFrame([{ monitor: 1, size: [1920, 1080] }], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([{ monitor: 2, size: [960, 540] }], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([{}], monitors, frame)).toBe(true);
+	expect(windowMatchesFrame([], [], frame)).toBe(true);
+	expect(windowMatchesFrame([], monitors, frame)).toBe(false);
+	for (const unknown of [null, "bad", {}])
+		expect(windowMatchesFrame(unknown, monitors, frame)).toBe(true);
+});

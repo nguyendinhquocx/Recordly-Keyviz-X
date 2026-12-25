@@ -48,7 +48,13 @@ const report = (message) => {
 	console.error(`i18n-check: ${message}`);
 	errors++;
 };
-const baseCatalogs = {};
+const baseCatalogs = Object.fromEntries(
+	namespaces.map((namespace) => [
+		namespace,
+		JSON.parse(fs.readFileSync(path.join(localesDir, "en", `${namespace}.json`), "utf8")),
+	]),
+);
+const sourceAudit = auditSourceKeys(baseCatalogs);
 for (const namespace of namespaces) {
 	const load = (locale) => {
 		const file = path.join(localesDir, locale, `${namespace}.json`);
@@ -99,7 +105,24 @@ for (const namespaceFile of namespaceFiles) {
 
 	for (const locale of locales) {
 		const data = locale === "en" ? base : load(locale);
+		const expected = { ...base };
+		// Check localized strings whose English text still lives at the call site.
+		// Missing English catalog entries are reported separately below.
+		for (const { key, fallback } of sourceAudit.missing) {
+			if (!fallback || !key.startsWith(namespace + ".")) continue;
+			const name = key.slice(namespace.length + 1);
+			if (Object.hasOwn(data, name)) expected[name] = fallback;
+		}
+		// Extra CLDR forms such as Russian few/many must match the plural's placeholders.
+		const categories = new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
 		for (const [key, value] of Object.entries(base)) {
+			if (!key.endsWith("_other")) continue;
+			for (const category of categories) {
+				const form = key.slice(0, -5) + category;
+				if (Object.hasOwn(data, form)) expected[form] ??= value;
+			}
+		}
+		for (const [key, value] of Object.entries(expected)) {
 			const translated = data[key];
 			if (translated === undefined) {
 				report(`missing key ${locale}/${namespace}.json:${key}`);
@@ -120,7 +143,8 @@ for (const namespaceFile of namespaceFiles) {
 				report(`untranslated English sentence ${locale}/${namespace}.json:${key}`);
 		}
 		for (const key of Object.keys(data)) {
-			if (!Object.hasOwn(base, key)) report(`extra key ${locale}/${namespace}.json:${key}`);
+			if (!Object.hasOwn(expected, key))
+				report(`extra key ${locale}/${namespace}.json:${key}`);
 		}
 
 		// Interpolation placeholder parity: a translated string must consume the
@@ -162,7 +186,6 @@ for (const namespaceFile of namespaceFiles) {
 		}
 	}
 }
-const sourceAudit = auditSourceKeys(baseCatalogs);
 for (const missing of sourceAudit.missing)
 	report(`source key missing ${missing.file}:${missing.line} ${missing.key}`);
 if (errors) process.exit(1);

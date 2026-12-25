@@ -20,8 +20,13 @@ import {
 	isHudPositionOnDisplays,
 	resizeHudOverlayFallbackBounds,
 	shouldExpandHudOverlayFallback,
+	X11_HUD_FULL_SHAPE,
 } from "./hudOverlayBounds";
-import { getHudOverlayTaskbarOptions, supportsX11HudWindowDrag } from "./hudOverlayWindowOptions";
+import {
+	getHudOverlayTaskbarOptions,
+	supportsResizableHudOverlay,
+	supportsX11HudWindowDrag,
+} from "./hudOverlayWindowOptions";
 import { startHudPointerRecovery } from "./hudPointerRecovery";
 import { sendNativeHudCaptureExclusions } from "./ipc/recording/nativeCaptureCommand";
 import {
@@ -41,7 +46,7 @@ import { startOnboardingIntro } from "./onboardingIntro";
 import { permissionAccessoryWindowOwners } from "./permissionAccessoryWindowOwner";
 import { recordingEditorLoading } from "./recordingEditorLoading";
 import { createRecordingHudHandoff } from "./recordingEditorNavigation";
-import { outsideRecordingRects } from "./recordingFocus";
+import { outsideRecordingRects, recordingDisplayDimmerIntensity } from "./recordingFocus";
 import { getPackagedRendererBaseUrl } from "./rendererServer";
 
 const electronWindowsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -87,6 +92,7 @@ let recordingFocusWindows: {
 	window: BrowserWindow;
 	bounds: CaptureArea;
 	shapeKey: string | undefined;
+	intensity: number;
 }[] = [];
 let updateToastWindow: BrowserWindow | null = null;
 let onboardingWindow: BrowserWindow | null = null;
@@ -302,7 +308,20 @@ function applyHudOverlayBounds() {
 	if (!hudOverlayWindow || hudOverlayWindow.isDestroyed()) {
 		return;
 	}
-	hudOverlayWindow.setBounds(getHudOverlayBounds(), false);
+	if (isHudOverlayResizable()) {
+		// Wayland clients cannot shift (x, y) upward to keep the bottom-aligned bar
+		// anchored across height changes; preserve the user/compositor size unless it
+		// exceeds the current work area.
+		const { workArea } = getHudOverlayDisplay();
+		const current = hudOverlayWindow.getBounds();
+		const clampedWidth = Math.min(current.width, workArea.width);
+		const clampedHeight = Math.min(current.height, workArea.height);
+		if (clampedWidth !== current.width || clampedHeight !== current.height) {
+			hudOverlayWindow.setSize(clampedWidth, clampedHeight, false);
+		}
+	} else {
+		hudOverlayWindow.setBounds(getHudOverlayBounds(), false);
+	}
 
 	positionUpdateToastWindow();
 	if (!hudOverlayWindow.isVisible()) {
@@ -424,6 +443,14 @@ function useX11HudWindowDrag() {
 	);
 }
 
+function isHudOverlayResizable() {
+	return supportsResizableHudOverlay(
+		process.platform,
+		process.env,
+		app.commandLine.getSwitchValue("ozone-platform"),
+	);
+}
+
 function applyX11HudRecordingShape(win: BrowserWindow, regions?: HudOverlayRegion[]) {
 	const shape =
 		hudOverlayRecordingActive && Array.isArray(regions)
@@ -431,7 +458,8 @@ function applyX11HudRecordingShape(win: BrowserWindow, regions?: HudOverlayRegio
 			: [];
 	const key = shape.length ? JSON.stringify(shape) : "";
 	if (key === x11HudRecordingShapeKey) return;
-	win.setShape(shape);
+	// X11 keeps an empty shape, which leaves a frozen HUD that ignores clicks.
+	win.setShape(shape.length ? shape : [X11_HUD_FULL_SHAPE]);
 	x11HudRecordingShapeKey = key;
 }
 
@@ -670,6 +698,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 	hudDragLastCursor = null;
 	hudDragStartBounds = null;
 	const initialBounds = getHudOverlayBounds();
+	const resizableHud = isHudOverlayResizable();
 	let hasShownHudWindow = false;
 
 	const win = new BrowserWindow({
@@ -680,7 +709,10 @@ export function createHudOverlayWindow(): BrowserWindow {
 		frame: false,
 		transparent: true,
 		backgroundColor: "#00000000",
-		resizable: false,
+		// Allow user/compositor resizing on non-X11 Linux (Wayland), where mouse
+		// passthrough and client-side window positioning are unavailable.
+		resizable: resizableHud,
+		...(resizableHud ? { minWidth: 460, minHeight: 110 } : {}),
 		alwaysOnTop: true,
 		// The HUD is Recordly's persistent top-level window, so it owns the
 		// Windows taskbar entry while auxiliary overlays stay hidden there.
@@ -1889,7 +1921,7 @@ export function hideAreaRecordingBorder(): void {
 }
 
 /** Click-through overlays dim the desktop outside the recording. */
-export function showRecordingFocus(target: CaptureArea): void {
+export function showRecordingFocus(target: CaptureArea, otherDisplayIntensity: number): void {
 	const hud = getHudOverlayWindow();
 	// Windows and X11 stack the transparent HUD over the dimmer. Keep tint
 	// beneath its transparent corners and shadow instead of cutting out boxes.
@@ -1905,26 +1937,32 @@ export function showRecordingFocus(target: CaptureArea): void {
 	const displays = getScreen()
 		.getAllDisplays()
 		.map((display) => display.bounds);
-	const overlays: { bounds: CaptureArea; shape?: CaptureArea[] }[] =
-		process.platform === "win32"
-			? displays.flatMap((bounds) => {
-					// Independent HWNDs round at fractional display scaling and overlap.
-					// Clip one dimmer to the union of the exterior regions on this display.
-					const shape = outsideRecordingRects([bounds], target).map((rect) => ({
-						...rect,
-						x: rect.x - bounds.x,
-						y: rect.y - bounds.y,
-					}));
-					return shape.length ? [{ bounds, shape }] : [];
-				})
-			: outsideRecordingRects(displays, target, protectedAreas).map((bounds) => ({ bounds }));
+	const overlays = displays.flatMap<{
+		bounds: CaptureArea;
+		shape?: CaptureArea[];
+		intensity: number;
+	}>((bounds) => {
+		const intensity = recordingDisplayDimmerIntensity(bounds, target, otherDisplayIntensity);
+		if (intensity === 0) return [];
+		const rects = outsideRecordingRects([bounds], target, protectedAreas);
+		if (process.platform !== "win32") return rects.map((rect) => ({ bounds: rect, intensity }));
+		// Independent HWNDs round at fractional display scaling and overlap.
+		// Clip one dimmer to the union of the exterior regions on this display.
+		const shape = rects.map((rect) => ({
+			...rect,
+			x: rect.x - bounds.x,
+			y: rect.y - bounds.y,
+		}));
+		return shape.length ? [{ bounds, shape, intensity }] : [];
+	});
 	let restackHud = process.platform !== "win32";
 	for (let i = 0; i < overlays.length; i++) {
-		const { bounds, shape } = overlays[i];
+		const { bounds, shape, intensity } = overlays[i];
 		const shapeKey = shape && JSON.stringify(shape);
 		const previous = recordingFocusWindows[i];
 		let win = previous?.window;
-		if (!win || win.isDestroyed()) {
+		if (!win || win.isDestroyed() || previous.intensity !== intensity) {
+			if (win && !win.isDestroyed()) win.close();
 			win = new BrowserWindow({
 				...bounds,
 				frame: false,
@@ -1957,11 +1995,11 @@ export function showRecordingFocus(target: CaptureArea): void {
 				visibleOnFullScreen: true,
 				skipTransformProcessType: true,
 			});
-			recordingFocusWindows[i] = { window: win, bounds, shapeKey };
+			recordingFocusWindows[i] = { window: win, bounds, shapeKey, intensity };
 			const created = win;
 			void win
 				.loadURL(
-					`data:text/html;charset=utf-8,${encodeURIComponent('<!DOCTYPE html><html style="margin:0;height:100%;background:rgba(0,0,0,.38)"><body style="margin:0"></body></html>')}`,
+					`data:text/html;charset=utf-8,${encodeURIComponent(`<!DOCTYPE html><html style="margin:0;height:100%;background:rgba(0,0,0,${intensity / 100})"><body style="margin:0"></body></html>`)}`,
 				)
 				.then(() => {
 					if (!created.isDestroyed() && recordingFocusWindows[i]?.window === created) {

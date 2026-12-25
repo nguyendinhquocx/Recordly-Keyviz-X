@@ -5,9 +5,15 @@ import { useI18n } from "@/contexts/I18nContext";
 import { Switch } from "@/components/ui/switch";
 import { supportsHudCaptureProtection } from "@/lib/hudCaptureProtection";
 import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/contexts/I18nContext";
+import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
 import { supportsHudCaptureProtection } from "@/lib/hudCaptureProtection";
+import {
+	parseRecordingDisplayDimming,
+	RECORDING_DISPLAY_DIMMING_KEY,
+} from "@/lib/recordingDisplayDimming";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsCategory, type SettingsSection, SettingsSections } from "../SettingsSections";
 import { AgentSettings } from "./AgentSettings";
@@ -21,6 +27,27 @@ export function DashboardSettings({ onImportFile }: { onImportFile: () => Promis
 	const [directory, setDirectory] = useState("");
 	const [recordings, setRecordings] = useState("");
 	const [hideHud, setHideHud] = useState<boolean>();
+	const [displayDimming, setDisplayDimming] = useState(() =>
+		parseRecordingDisplayDimming(loadAppSetting(RECORDING_DISPLAY_DIMMING_KEY)),
+	);
+	const [intensityPreview, setIntensityPreview] = useState<number>();
+	const dimDisplaysLabel = t("settings.appPreferences.dimOtherDisplays", "Dim other displays");
+	const dimIntensityLabel = t("settings.appPreferences.dimmingIntensity", "Dimming intensity");
+	const updateDisplayDimming = (next: typeof displayDimming) => {
+		setIntensityPreview(undefined);
+		if (saveAppSetting(RECORDING_DISPLAY_DIMMING_KEY, next)) {
+			setDisplayDimming(next);
+			setFeedback(undefined);
+		} else {
+			setFeedback({
+				area: "displayDimming",
+				error: t(
+					"settings.application.updateFailed",
+					"Could not update application preferences. Try again.",
+				),
+			});
+		}
+	};
 	const [captureSupported, setCaptureSupported] = useState(false);
 	const [busy, setBusy] = useState<string>();
 	const [feedback, setFeedback] = useState<{ area: string; error?: string; message?: string }>();
